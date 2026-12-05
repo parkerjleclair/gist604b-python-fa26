@@ -50,14 +50,31 @@ def load_spatial_data(file_path: Union[str, Path], **kwargs) -> gpd.GeoDataFrame
         >>> gdf = load_spatial_data('data/cities.geojson')
         >>> print(f"Loaded {len(gdf)} features")
     """
-    # TODO: Implement this function
-    # Hints:
-    # - Convert file_path to Path object
-    # - Check if file exists
-    # - Use gpd.read_file() to load data
-    # - Handle different file formats appropriately
-    # - Validate the loaded data is not empty
-    raise NotImplementedError("load_spatial_data not yet implemented")
+
+    # Convert the input into a Path object
+    file_path = Path(file_path)
+
+    # Check whether the file exists
+    if not file_path.is_file():
+        raise FileNotFoundError(f"File not found: {file_path}")
+
+    # Load the spatial data
+    try:
+        gdf = gpd.read_file(file_path, **kwargs)
+    except Exception as e:
+        raise ValueError(
+            f"Unable to read spatial file: {file_path}"
+        ) from e
+
+    # Check whether any features were loaded
+    if gdf.empty:
+        raise ValueError("The spatial dataset contains no features.")
+
+    print(f"Loaded {len(gdf)} features from {file_path.name}")
+    print(f"CRS: {gdf.crs}")
+
+    return gdf
+
 
 
 # Function 2: Explore Properties
@@ -89,13 +106,38 @@ def explore_properties(gdf: gpd.GeoDataFrame) -> Dict[str, Any]:
         >>> print(f"Bounds: {props['bounds']}")
         >>> print(f"Geometry types: {props['geometry_types']}")
     """
-    # TODO: Implement this function
-    # Hints:
-    # - Access gdf.crs for coordinate system
-    # - Use gdf.total_bounds for extent
-    # - Check gdf.geometry.geom_type for geometry types
-    # - Count features with len(gdf)
-    raise NotImplementedError("explore_properties not yet implemented")
+
+    # Get the number of features
+    feature_count = len(gdf)
+
+    # Get the coordinate reference system
+    crs = gdf.crs
+
+
+    # Get the spatial extent (always four values)
+    bounds = gdf.total_bounds.tolist()
+
+    # Identify geometry types
+    if gdf.empty:
+        geometry_types = []
+    else:
+        geometry_types = gdf.geometry.geom_type.dropna().unique().tolist()
+
+
+    # Get the attribute columns
+    columns = list(gdf.columns)
+
+    # Store the properties in a dictionary
+    properties = {
+        'crs': crs,
+        'bounds': bounds,
+        'geometry_types': geometry_types,
+        'feature_count': feature_count,
+        'columns': columns
+    }
+
+    return properties
+
 
 
 # Function 3: Transform CRS
@@ -125,14 +167,30 @@ def transform_crs(
         >>> gdf_mercator = transform_crs(gdf, 'EPSG:3857')
         >>> print(f"New CRS: {gdf_mercator.crs}")
     """
-    # TODO: Implement this function
-    # Hints:
-    # - Check if gdf has a CRS defined (gdf.crs)
-    # - Use gdf.to_crs(target_crs) for transformation
-    # - Handle cases where CRS is None
-    # - Validate target_crs is valid
-    # - Return a copy, not modify original
-    raise NotImplementedError("transform_crs not yet implemented")
+
+    # Check whether the input has a coordinate reference system
+    if gdf.crs is None:
+        raise ValueError("Input GeoDataFrame has no CRS defined.")
+
+    # Check whether the target CRS is valid
+    try:
+        from pyproj import CRS
+        target = CRS.from_user_input(target_crs)
+    except Exception as e:
+        raise ValueError(f"Invalid target CRS: {target_crs}") from e
+
+    # Return a copy if the CRS already matches
+    if gdf.crs == target:
+        return gdf.copy()
+
+    # Transform geometries to the target CRS
+    try:
+        transformed_gdf = gdf.to_crs(target)
+    except Exception as e:
+        raise ValueError(f"CRS transformation failed: {e}") from e
+
+    return transformed_gdf
+
 
 
 # Function 4: Geometry Operations
@@ -177,16 +235,59 @@ def geometry_operations(
         >>> result = geometry_operations(gdf, 'centroid')
         >>> centroids = result['result']
     """
-    # TODO: Implement this function
-    # Hints:
-    # - Support multiple operations with if/elif statements
-    # - For buffer: use gdf.geometry.buffer(distance)
-    # - For centroid: use gdf.geometry.centroid
-    # - For area: use gdf.geometry.area
-    # - For length: use gdf.geometry.length
-    # - For simplify: use gdf.geometry.simplify(tolerance)
-    # - Return results in standardized dictionary format
-    raise NotImplementedError("geometry_operations not yet implemented")
+
+    # Check the requested operation
+    valid_operations = ['buffer', 'centroid', 'area', 'length', 'simplify']
+
+    if operation not in valid_operations:
+        raise ValueError(f"Invalid geometry operation: {operation}")
+
+    # Make a copy so the original data is not modified
+    result_gdf = gdf.copy()
+
+    # Perform the selected operation
+    if operation == 'buffer':
+        if 'distance' not in kwargs:
+            raise ValueError("Buffer operation requires a distance")
+
+        distance = kwargs['distance']
+        result_gdf['geometry'] = gdf.geometry.buffer(distance)
+
+    elif operation == 'centroid':
+        result_gdf['geometry'] = gdf.geometry.centroid
+
+    elif operation == 'area':
+        result_gdf['area'] = gdf.geometry.area
+
+    elif operation == 'length':
+        result_gdf['length'] = gdf.geometry.length
+
+    elif operation == 'simplify':
+        if 'tolerance' not in kwargs:
+            raise ValueError("Simplify operation requires a tolerance")
+
+        tolerance = kwargs['tolerance']
+        result_gdf['geometry'] = gdf.geometry.simplify(tolerance)
+
+    # Calculate basic statistics
+    statistics = {
+        'feature_count': len(result_gdf),
+        'operation': operation
+    }
+
+    if operation == 'area':
+        statistics['total_area'] = result_gdf['area'].sum()
+
+    elif operation == 'length':
+        statistics['total_length'] = result_gdf['length'].sum()
+
+    # Return results in the required dictionary format
+    return {
+        'result': result_gdf,
+        'statistics': statistics,
+        'operation': operation
+    }
+
 
 
 # Function 5: Spatial Relationships
@@ -230,16 +331,55 @@ def spatial_relationships(
         >>> result = spatial_relationships(points, lines, 'distance')
         >>> distances = result['results']
     """
-    # TODO: Implement this function
-    # Hints:
-    # - Validate both GeoDataFrames have CRS defined
-    # - Check if CRS match (transform if needed)
-    # - For intersects: use gdf1.geometry.intersects(gdf2.geometry)
-    # - For contains: use gdf1.geometry.contains(gdf2.geometry)
-    # - For within: use gdf1.geometry.within(gdf2.geometry)
-    # - For distance: use gdf1.geometry.distance(gdf2.geometry)
-    # - For nearest: use spatial indexing (.sindex)
-    raise NotImplementedError("spatial_relationships not yet implemented")
+
+    valid_relationships = [
+        'intersects', 'contains', 'within', 'distance', 'nearest'
+    ]
+
+    if relationship not in valid_relationships:
+        raise ValueError(f"Invalid relationship: {relationship}")
+
+    if not isinstance(gdf1, gpd.GeoDataFrame) or not isinstance(gdf2, gpd.GeoDataFrame):
+        raise ValueError("Both inputs must be GeoDataFrames")
+
+    if gdf1.crs is None or gdf2.crs is None:
+        raise ValueError("Both GeoDataFrames must have a CRS")
+
+    # Align coordinate reference systems
+    if gdf1.crs != gdf2.crs:
+        gdf2 = gdf2.to_crs(gdf1.crs)
+
+    # Compare each feature in gdf1 against all features in gdf2
+    if relationship in ['intersects', 'contains', 'within']:
+        predicate = getattr(gdf1.geometry, relationship)
+        matches = [
+            any(predicate(geom))
+            for geom in gdf2.geometry
+        ]
+        results = pd.Series(matches, index=gdf2.index)
+        indices = results[results].index.tolist()
+        count = int(results.sum())
+
+    elif relationship in ['distance', 'nearest']:
+        # Minimum distance from each feature in gdf1 to any feature in gdf2
+        distances = []
+        for geom in gdf1.geometry:
+            if geom is None or geom.is_empty or gdf2.empty:
+                distances.append(float('nan'))
+            else:
+                distances.append(gdf2.geometry.distance(geom).min())
+
+        results = pd.Series(distances, index=gdf1.index)
+        indices = results.dropna().index.tolist()
+        count = len(indices)
+
+    return {
+        'relationship': relationship,
+        'results': results,
+        'count': count,
+        'indices': indices
+    }
+
 
 
 # Function 6: Spatial Joins
@@ -273,14 +413,46 @@ def spatial_joins(
         >>> result = spatial_joins(cities, countries, how='left', predicate='within')
         >>> print(f"Joined {len(result)} features")
     """
-    # TODO: Implement this function
-    # Hints:
-    # - Validate both inputs are GeoDataFrames
-    # - Check CRS compatibility
-    # - Use gpd.sjoin() for spatial join
-    # - Handle CRS mismatch by transforming
-    # - Validate result is not empty (for inner joins)
-    raise NotImplementedError("spatial_joins not yet implemented")
+
+    # Validate input datasets
+    if not isinstance(left_gdf, gpd.GeoDataFrame):
+        raise ValueError("Left input must be a GeoDataFrame")
+
+    if not isinstance(right_gdf, gpd.GeoDataFrame):
+        raise ValueError("Right input must be a GeoDataFrame")
+
+    # Validate join parameters
+    valid_join_types = ['inner', 'left', 'right']
+    valid_predicates = ['intersects', 'contains', 'within']
+
+    if how not in valid_join_types:
+        raise ValueError(f"Invalid join type: {how}")
+
+    if predicate not in valid_predicates:
+        raise ValueError(f"Invalid spatial predicate: {predicate}")
+
+    # Verify coordinate reference systems
+    if left_gdf.crs is None or right_gdf.crs is None:
+        raise ValueError("Both GeoDataFrames must have a CRS")
+
+
+    # Require matching coordinate reference systems
+    if left_gdf.crs != right_gdf.crs:
+        raise ValueError(
+            f"CRS mismatch: {left_gdf.crs} vs {right_gdf.crs}"
+        )
+
+
+    # Perform spatial join
+    joined_gdf = gpd.sjoin(
+        left_gdf,
+        right_gdf,
+        how=how,
+        predicate=predicate
+    )
+
+    return joined_gdf
+
 
 
 # Function 7: Overlay and Visualize
@@ -328,15 +500,92 @@ def overlay_and_visualize(
         >>> result = overlay_and_visualize(cities, save_path='cities_map.png')
         >>> plt.show()
     """
-    # TODO: Implement this function
-    # Hints:
-    # - If gdf2 provided, perform overlay with gpd.overlay()
-    # - Create visualization with gdf.plot()
-    # - Add basemap with contextily if available
-    # - For interactive map, use gdf.explore()
-    # - Calculate statistics (feature counts, total area)
-    # - Save figure if save_path provided
-    raise NotImplementedError("overlay_and_visualize not yet implemented")
+
+    # Validate the first GeoDataFrame
+    if not isinstance(gdf1, gpd.GeoDataFrame):
+        raise ValueError("First input must be a GeoDataFrame")
+
+    if gdf1.empty:
+        raise ValueError("First GeoDataFrame is empty")
+
+    valid_operations = [
+        'intersection',
+        'union',
+        'difference',
+        'symmetric_difference'
+    ]
+
+    # Perform overlay when a second dataset is provided
+    if gdf2 is not None:
+        if not isinstance(gdf2, gpd.GeoDataFrame):
+            raise ValueError("Second input must be a GeoDataFrame")
+
+        if overlay_how not in valid_operations:
+            raise ValueError(f"Invalid overlay operation: {overlay_how}")
+
+        if gdf1.crs is None or gdf2.crs is None:
+            raise ValueError("Both GeoDataFrames must have a CRS")
+
+        if gdf1.crs != gdf2.crs:
+            raise ValueError("Both GeoDataFrames must use the same CRS")
+
+        try:
+            overlay_result = gpd.overlay(
+                gdf1,
+                gdf2,
+                how=overlay_how
+            )
+        except Exception as e:
+            raise ValueError(f"Overlay operation failed: {e}") from e
+
+    else:
+        # Visualization without a spatial overlay
+        overlay_result = gdf1.copy()
+
+    # Create a Matplotlib visualization
+    fig, ax = plt.subplots(figsize=(10, 8))
+
+    if not overlay_result.empty:
+        overlay_result.plot(ax=ax)
+    else:
+        gdf1.plot(ax=ax)
+
+    ax.set_title("Spatial Data Visualization")
+    ax.set_xlabel("X Coordinate")
+    ax.set_ylabel("Y Coordinate")
+
+    # Calculate statistics
+    statistics = {
+        'feature_count': len(overlay_result),
+        'geometry_types': (
+            overlay_result.geometry.geom_type.value_counts().to_dict()
+        )
+    }
+
+    if not overlay_result.empty:
+        statistics['total_area'] = overlay_result.geometry.area.sum()
+    else:
+        statistics['total_area'] = 0
+
+    # Save visualization if requested
+    if save_path is not None:
+        save_path = Path(save_path)
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=150, bbox_inches='tight')
+
+
+    # Build the result dictionary
+    result = {
+        'figure': fig,
+        'statistics': statistics
+    }
+
+    # Only include overlay results when an overlay was performed
+    if gdf2 is not None:
+        result['overlay_result'] = overlay_result
+
+    return result
+
 
 
 # Helper Functions (provided for you)
